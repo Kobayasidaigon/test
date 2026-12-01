@@ -19,6 +19,8 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 210mm; height: 297mm; }
+  /* html 側でも切り抜かないと、はみ出した飾りの分だけ印刷時に全体が縮小される */
+  html { overflow: hidden; }
   body {
     font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "IPAPGothic", sans-serif;
     font-weight: 500;
