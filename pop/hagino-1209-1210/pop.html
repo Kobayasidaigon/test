@@ -75,6 +75,7 @@
     padding: 0 1mm;
   }
   .headline .pop { color: var(--coral); }
+  .lead em { font-style: normal; font-weight: 900; color: var(--coral-deep); }
   .lead { margin-top: 4.5mm; font-size: 11.5pt; line-height: 1.6; font-weight: 700; white-space: nowrap; }
 
   .buddies { position: absolute; right: -2mm; top: 3mm; width: 66mm; height: 62mm; }
@@ -127,6 +128,8 @@
     display: flex; align-items: center; justify-content: center; font-size: 13pt;
   }
   .step p { font-size: 10.5pt; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  .step.key p { color: var(--yellow); }
+  .step.key p small { color: #fff; }
   .step p small { display: block; font-size: 8.8pt; font-weight: 500; opacity: .85; line-height: 1.45; margin-top: 0.4mm; }
 
   .foot { margin-top: 3.4mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; }
@@ -154,7 +157,7 @@
         <span class="l2"><span class="mark">スタッフが<span class="pop">一緒に</span></span></span>
         <span class="l2">体験します！</span>
       </h1>
-      <p class="lead">気になるレッスンがあれば、スタッフにお声がけください。となりで一緒に参加します。</p>
+      <p class="lead">当日、レッスンの<em>開始時間にスタジオ前</em>へお越しください。スタッフが一緒に参加します。</p>
 
       <!-- スタッフと会員さんのイラスト -->
       <svg class="buddies" viewBox="0 0 260 245" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -248,9 +251,9 @@
     <section class="how">
       <h2>参加のしかた</h2>
       <div class="steps">
-        <div class="step"><span class="n num">1</span><p>気になるレッスンを選ぶ<small>迷ったらご相談だけでもOK</small></p></div>
-        <div class="step"><span class="n num">2</span><p>スタッフに声をかける<small>「一緒に受けたい」でOK</small></p></div>
-        <div class="step"><span class="n num">3</span><p>当日、スタッフと一緒に<small>となりで一緒に参加します</small></p></div>
+        <div class="step"><span class="n num">1</span><p>気になるレッスンを選ぶ<small>上のスケジュールからどうぞ</small></p></div>
+        <div class="step key"><span class="n num">2</span><p>開始時間にスタジオ前へ<small>当日、そのままお越しください</small></p></div>
+        <div class="step"><span class="n num">3</span><p>スタッフと一緒に体験<small>となりで一緒に参加します</small></p></div>
       </div>
     </section>
 
