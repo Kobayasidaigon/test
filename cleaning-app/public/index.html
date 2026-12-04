@@ -5303,12 +5303,47 @@ function itemDutyGroup(areaKey, it) {
   const d = itemDaysOf(it);
   return d ? { days: d } : null;
 }
+// どれか1回やっていればその日は済みとする項目（通知の ANY_OF と同じ。名前の一部で合わせる）
+//  ・オレンジマット（14・16・18時のどれか）、ゴミ回収（daigoさん 2026-11-26）
+//  ・モップの掃除、掃除機のゴミ捨て（朝・中・遅のどれか。daigoさん 2026-12-04）
+const NOTIFY_ANY_OF = ['オレンジマット', 'ゴミ回収', 'モップの掃除', '掃除機のゴミ捨て'];
+function notifyAnyWord(title) {
+  const t = String(title || '');
+  return NOTIFY_ANY_OF.find(w => t.indexOf(w) >= 0) || null;
+}
+// その店舗で名前に word を含む項目（やることリスト・エリアどちらも。連動の行は除く）
+function sameNameItems(word) {
+  const out = [];
+  const keys = ROUTINE_KEYS.concat(allAreas().map(a => a.key).filter(k => ROUTINE_KEYS.indexOf(k) < 0));
+  keys.forEach(k => getGroups(k).forEach(g => g.items.forEach(it => {
+    if (!it.link && String(it.title || '').indexOf(word) >= 0) out.push([k, it]);
+  })));
+  return out;
+}
+// 項目のまとまり（どれか1つやれば済み）の空き。前回＝どれかをやったいちばん新しい日
+function membersGap(members, staleMap) {
+  let last = null, group = undefined;
+  members.forEach(([k, it]) => {
+    const d = staleMap[baseArea(k) + ':' + it.id];
+    if (d && (!last || d > last)) last = d;
+    // 担当の曜日は全員ぶんを合わせる（1つでも毎日なら毎日）
+    const dg = itemDutyGroup(baseArea(k), it);
+    if (group === null) return;
+    if (!dg) { group = null; return; }
+    group = { days: Array.from(new Set(((group && group.days) || []).concat(dg.days))) };
+  });
+  return scheduledGap(last, group || null);
+}
 // 1つの項目が、今日やらないと次の通知に載るか
 function itemNotifySoon(areaKey, it, staleMap, limit) {
   if (notifyExcluded(it.title)) return false;
-  const base = baseArea(areaKey);
-  const g = scheduledGap(staleMap[base + ':' + it.id], itemDutyGroup(base, it));
-  return g >= limit - 1;
+  const w = notifyAnyWord(it.title);
+  let members = [[areaKey, it]];
+  if (w) {
+    members = sameNameItems(w);
+    if (!members.some(([k, x]) => x.id === it.id && baseArea(k) === baseArea(areaKey))) members.push([areaKey, it]);
+  }
+  return membersGap(members, staleMap) >= limit - 1;
 }
 function notifyLimit(item) {
   const t = String(item && item.title || '');
@@ -5326,6 +5361,12 @@ function rowNotifySoon(item, staleMap) {
   if (item.link) {
     // 前の番から引き継いだ行（同じ名前の連動行が前の番にもある）は通知に載せていない
     if (earlierSlots(slot).some(rk => areaItems(rk).some(x => x.link && x.title === item.title))) return false;
+    if (notifyAnyWord(item.title)) {
+      // 開く先のどれか1つでも済めばその日は済み（オレンジマットの 14時・16時・18時）
+      const kids = [];
+      rowLinkAreas(item).forEach(k => todayAreaItems(k).forEach(c => { if (!notifyExcluded(c.title)) kids.push([k, c]); }));
+      return kids.length > 0 && membersGap(kids, staleMap) >= limit - 1;
+    }
     return rowLinkAreas(item).some(k => todayAreaItems(k).some(c => itemNotifySoon(k, c, staleMap, limit)));
   }
   return itemNotifySoon(slot, item, staleMap, limit);
@@ -5724,6 +5765,7 @@ function renderRoutineView() {
             const cEx = !routineEditMode ? exampleBtnHtml(bl.sk, ci.id) : '';
             // 赤い枠の行を開いたとき、通知の元になっている項目にも赤い枠
             const cNotify = notify && !cdone && !bl.off && !sectionIsOtherDay(g.section, dstr)
+              && !notifyAnyWord(item.title)   // どれか1つで済む行は、中の全部に枠を付けない
               && itemNotifySoon(k, ci, staleMap, notifyLimit(item));
             html += '<div class="rt-child' + (cdone ? ' done' : '') + (routineEditMode ? ' rt-editing' : '')
               + (cNotify ? ' rt-notify' : '')

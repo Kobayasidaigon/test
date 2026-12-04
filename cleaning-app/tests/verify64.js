@@ -43,6 +43,13 @@ const SEC = 'やることリスト（上から順に）';
   ]));
   await put('sdef_' + S + '_customItems_routine_hiru', JSON.stringify([
     it('h_shower', 'シャワー清掃', SEC, { link: 'shower_b1,shower_b2' }),
+    it('h_mop', 'モップの掃除', SEC),
+    it('h_vac', '掃除機のゴミ捨て', SEC),
+    it('h_plain', '受付カウンター拭き', SEC),
+  ]));
+  await put('sdef_' + S + '_customItems_routine_ban', JSON.stringify([
+    it('b_mop', 'モップの掃除', SEC),
+    it('b_vac', '掃除機のゴミ捨て', SEC),
   ]));
   const K = (a, d) => 'clean_' + S + '_' + STAFF + '_' + a + '_' + d;
   await put(K('sauna_x@routine_asa', TODAY), rec(['a', 'b'], TODAY));
@@ -54,6 +61,10 @@ const SEC = 'やることリスト（上から順に）';
   await put(K('floor_x@routine_asa', D3), rec(['a', 'b'], D3));     // 3日空き → もう通知に載る
   await put(K('machine_x@routine_asa', D1), rec(['a', 'b'], D1));
   await put(K('routine_asa', D2), rec(['r_trash'], D2));             // 2日空き → 明日通知
+  // モップの掃除: 中番は2日前が最後だが、今日の遅番がやった → 中番も済み扱い（daigoさん 2026-12-04）
+  await put(K('routine_hiru', D2), rec(['h_mop', 'h_vac', 'h_plain'], D2));
+  await put(K('routine_ban', TODAY), rec(['b_mop'], TODAY));
+  // 掃除機のゴミ捨て: どの番も2日前が最後 → 中番に枠
   // 茶色タオルは記録なしだが通知に載せない項目
 
   const { chromium } = require('playwright');
@@ -90,7 +101,9 @@ const SEC = 'やることリスト（上から順に）';
 
   await pg.evaluate(() => { currentArea = 'routine_hiru'; render(); });
   await pg.waitForTimeout(300);
-  check('中番の引き継ぎのシャワーには出ない', await pg.locator('.rt-notify').count() === 0);
+  const hred = (await pg.locator('.rt-row.rt-notify').evaluateAll(els => els.map(e => e.dataset.id))).sort().join(',');
+  check('中番: 引き継ぎのシャワーと、遅番がやったモップの掃除には出ない。ゴミ捨て・カウンターには出る', hred === 'h_plain,h_vac', hred);
+  await pg.screenshot({ path: OUT + '/notify-hiru.png', fullPage: true });
 
   await pg.evaluate(() => { currentArea = 'routine_asa'; routineEditMode = true; render(); });
   await pg.waitForTimeout(200);
