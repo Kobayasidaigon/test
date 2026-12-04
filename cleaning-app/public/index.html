@@ -224,6 +224,11 @@
   /* 新しい項目は行（カード）ごと橙の枠で囲む */
   .rt-row.rt-new { border: 2px solid #fb8c00; padding: 4px 9px; }
   .item.item-new { box-shadow: 0 0 0 2px #fb8c00; }
+  /* 今日やらないと翌日のLINE「やってね」通知に載る行は赤い枠（新の橙より優先） */
+  .rt-row.rt-notify { border: 2px solid #e53935; padding: 4px 9px; background: #fffafa; }
+  .rt-child.rt-notify { border: 1.5px solid #e53935; background: #fffafa; }
+  .notify-tag { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; background: #e53935; color: #fff; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 8px; white-space: nowrap; }
+  .notify-tag svg { width: 11px; height: 11px; }
   .stale-tag { display: inline-block; background: #fdecea; color: #c62828; font-size: 0.7rem; font-weight: 700; padding: 1px 7px; border-radius: 8px; vertical-align: 1px; white-space: nowrap; }
   .insp-btn { border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 1rem; cursor: pointer; color: var(--muted); }
   .insp-btn.sel-ok { background: #e8f5e9; border-color: #43a047; color: #2e7d32; }
@@ -2137,6 +2142,7 @@ function nextFromRepeat(task, from) {
 
 // ===== ラインアイコン（Lucide / MIT License）=====
 const ICONS = {
+  'bell': '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
   'info': '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   'spray-can': '<path d="M3 3h.01"/><path d="M7 5h.01"/><path d="M11 7h.01"/><path d="M3 7h.01"/><path d="M7 9h.01"/><path d="M3 11h.01"/><rect width="4" height="4" x="15" y="5"/><path d="m19 9 2 2v10c0 .6-.4 1-1 1h-6c-.6 0-1-.4-1-1V11l2-2"/><path d="m13 14 8-2"/><path d="m13 19 8-2"/>',
   'shower-head': '<path d="m4 4 2.5 2.5"/><path d="M13.5 6.5a4.95 4.95 0 0 0-7 7"/><path d="M15 5 5 15"/><path d="M14 17v.01"/><path d="M10 16v.01"/><path d="M13 13v.01"/><path d="M16 10v.01"/><path d="M11 20v.01"/><path d="M17 14v.01"/><path d="M20 11v.01"/>',
@@ -5275,6 +5281,59 @@ function gapTagHtml(item) {
   return '<span class="rt-gap">' + g + (_rotCyclic[item.id] ? '回' : '日') + '空き</span>';
 }
 
+// ===== 今日やらないと翌日のLINE通知に載る行（daigoさん 2026-12-04）=====
+//
+// 予約システムの「やってね」通知（scripts/cleaning_undone_msgs.py）と同じ数え方。
+// 通知はその日を含めて STREAK 回以上空いた項目を、その番の人へ送る。
+// 今日やらずに次の担当日を迎えると空きが1つ増えるので、
+// 今の時点で STREAK-1 回以上空いている所に赤い枠を付ける。
+// 通知側の設定（STREAK・EXCLUDE・WEEKLY）を変えたら、ここも合わせること。
+const NOTIFY_STREAK = 3;
+const NOTIFY_EXCLUDE = ['在庫管理システム入力', '茶色タオル'];   // 通知に載せない項目
+const NOTIFY_WEEKLY = ['マシンメンテ'];                          // 週1回の行（WEEKLY_DAYS を過ぎたら）
+const NOTIFY_WEEKLY_DAYS = 7;
+function notifyExcluded(title) {
+  const t = String(title || '');
+  return NOTIFY_EXCLUDE.some(w => t.indexOf(w) >= 0);
+}
+// 項目がやることになっている曜日（区分の【月・木】か、行の days）。無ければ毎日
+function itemDutyGroup(areaKey, it) {
+  const dg = itemDayGroups(areaKey)[it.id];
+  if (dg) return dg;
+  const d = itemDaysOf(it);
+  return d ? { days: d } : null;
+}
+// 1つの項目が、今日やらないと次の通知に載るか
+function itemNotifySoon(areaKey, it, staleMap, limit) {
+  if (notifyExcluded(it.title)) return false;
+  const base = baseArea(areaKey);
+  const g = scheduledGap(staleMap[base + ':' + it.id], itemDutyGroup(base, it));
+  return g >= limit - 1;
+}
+function notifyLimit(item) {
+  const t = String(item && item.title || '');
+  return NOTIFY_WEEKLY.some(w => t.indexOf(w) >= 0) ? NOTIFY_WEEKLY_DAYS + 1 : NOTIFY_STREAK;
+}
+// やることリストの行に赤い枠を付けるか。連動の行は、中の項目が1つでも当たれば付ける
+function rowNotifySoon(item, staleMap) {
+  if (routineEditMode || !currentStore || !isRoutineArea(currentArea)) return false;
+  if (viewDateStr() !== todayStr()) return false;          // 過去の日を見ているときは出さない
+  if (notifyExcluded(item.title)) return false;
+  const slot = baseArea(currentArea);
+  // 今日の担当でない行（他の曜日の区分）は通知にも載らない
+  if (!todayAreaItems(slot).some(x => x.id === item.id)) return false;
+  const limit = notifyLimit(item);
+  if (item.link) {
+    // 前の番から引き継いだ行（同じ名前の連動行が前の番にもある）は通知に載せていない
+    if (earlierSlots(slot).some(rk => areaItems(rk).some(x => x.link && x.title === item.title))) return false;
+    return rowLinkAreas(item).some(k => todayAreaItems(k).some(c => itemNotifySoon(k, c, staleMap, limit)));
+  }
+  return itemNotifySoon(slot, item, staleMap, limit);
+}
+function notifyTagHtml() {
+  return '<span class="notify-tag">' + ic('bell') + '明日通知</span>';
+}
+
 // ===== 変更のお知らせ =====
 //
 // アプリを直しても店舗には何も伝わっておらず、現場はぶつかって初めて気づく
@@ -5571,8 +5630,10 @@ function renderRoutineView() {
     // 説明文は編集中以外は行の下に小さく出す（時間目安・曜日のローテーション等をその場で読めるように）
     const descText = routineEditMode ? '' : String(item.desc || '').trim();
     const rEx = routineEditMode ? '' : exampleBtnHtml(currentArea, item.id);
+    const notify = !done && rowNotifySoon(item, staleMap);
     html += '<div class="rt-row' + (done ? ' done' : '') + (routineEditMode ? ' rt-editing' : '')
       + (!routineEditMode && isNewItem(item) ? ' rt-new' : '')
+      + (notify ? ' rt-notify' : '')
       + (descText ? ' has-desc' : '') + (rEx ? ' has-ex' : '')
       + (routineEditMode ? '' : (item.url ? ' has-link' : '') + (hasNums ? ' has-link has-nums' : '')) + '" data-id="' + escapeHtml(item.id) + '" data-kind="' + (ls ? 'link' : hasNums ? 'nums' : 'manual') + '">'
       // 連動項目はチェック丸ではなくリスト印（実際のチェックは展開した子項目で行う）
@@ -5581,6 +5642,7 @@ function renderRoutineView() {
       + '<span class="rt-title">' + escapeHtml(item.title) + '</span>'
       + (routineEditMode ? '' : photoTagHtml(item) + newTagHtml(item))
       + gapTagHtml(item)
+      + (notify ? notifyTagHtml() : '')
       // 編集中はリンクや数値欄を出さない（1回きりのリンクを無駄に使わせない・誤入力を防ぐ）
       + (ls ? '<span class="rt-count">' + ls.done + '/' + ls.total + '</span><span class="rt-chevron">' + (expanded ? '▾' : '▸') + '</span>' : '')
       + rEx
@@ -5660,7 +5722,11 @@ function renderRoutineView() {
             // 数値を入れる子項目（ゴルフのクラブ本数など）は、この場で入力できるようにする
             const cNums = !routineEditMode && itemNumFields(ci).length > 0;
             const cEx = !routineEditMode ? exampleBtnHtml(bl.sk, ci.id) : '';
+            // 赤い枠の行を開いたとき、通知の元になっている項目にも赤い枠
+            const cNotify = notify && !cdone && !bl.off && !sectionIsOtherDay(g.section, dstr)
+              && itemNotifySoon(k, ci, staleMap, notifyLimit(item));
             html += '<div class="rt-child' + (cdone ? ' done' : '') + (routineEditMode ? ' rt-editing' : '')
+              + (cNotify ? ' rt-notify' : '')
               + (bl.off ? ' rt-off' : '')
               + (cEx ? ' has-ex' : '')
               + (cNums ? ' has-nums' : '') + '" data-area="' + escapeHtml(bl.sk) + '" data-id="' + escapeHtml(ci.id) + '">'
