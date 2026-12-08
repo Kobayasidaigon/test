@@ -251,8 +251,13 @@ function viewRecords(store, day) {
       if (!rec[id]) return;
       const key = area + ':' + id;
       const cur = lastDone[key];
-      if (!cur || date > cur.date) lastDone[key] = { date: date, by: staff ? [staff] : [] };
-      else if (date === cur.date) addTo(cur.by, staff);
+      // その日の何時につけたか（やってね通知の「24時間以内にやっていれば送らない」用。2026-12-08）
+      const tm = /^\d{2}:\d{2}$/.test(rec[id].time || '') ? rec[id].time : '';
+      if (!cur || date > cur.date) lastDone[key] = { date: date, time: tm, by: staff ? [staff] : [] };
+      else if (date === cur.date) {
+        addTo(cur.by, staff);
+        if (tm > (cur.time || '')) cur.time = tm;
+      }
       if (date === today) {
         if (!doneToday[area]) doneToday[area] = {};
         if (!doneToday[area][id]) doneToday[area][id] = [];
@@ -511,6 +516,7 @@ function buildViewData(day) {
             done: ls ? ls.complete : !!(by && by.length),
             by: by && by.length ? by : null,
             last: ld ? ld.date : null,
+            lastTime: ld && ld.time ? ld.time : null,
             lastBy: ld && ld.by.length ? ld.by : null,
             // 親項目は「どこを何件開いたか」を添える（0/84 のように出す）
             linked: ls ? { done: ls.done, total: ls.total, areas: ls.parts } : null,

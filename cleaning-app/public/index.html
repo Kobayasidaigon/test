@@ -5311,6 +5311,43 @@ function notifyAnyWord(title) {
   const t = String(title || '');
   return NOTIFY_ANY_OF.find(w => t.indexOf(w) >= 0) || null;
 }
+// 直近24時間のうちに、同じ種類のどれか（朝・中・遅のどの番でも）をやっていれば、
+// 明日通知の印を出さない（daigoさん 2026-12-08「アルコール補充はそのタイミングから
+// 24時間以内にやっていれば明日通知飛ぶ表示をない様に」）。
+// 1つの [] が1つの種類。名前の一部で合わせる。通知側の RECENT_24H も合わせること。
+// 茶色タオルは今は NOTIFY_EXCLUDE で印も通知も出ないので、ここに入れても変わらない。
+const NOTIFY_RECENT_24H = [['アルコール補充', 'アルコール残量'], ['茶色タオル']];
+function recentGroupOf(title) {
+  const t = String(title || '');
+  return NOTIFY_RECENT_24H.find(ws => ws.some(w => t.indexOf(w) >= 0)) || null;
+}
+// その種類のどれかが、今から24時間以内にチェックされているか（記録の日付＋時刻で見る）
+function doneWithin24h(words) {
+  if (!currentStore) return false;
+  const ids = {};
+  words.forEach(w => sameNameItems(w).forEach(([k, it]) => { ids[baseArea(k) + ':' + it.id] = true; }));
+  const since = Date.now() - 24 * 3600 * 1000;
+  const prefix = 'clean_' + currentStore + '_';
+  for (let i = 0; i < LS.length; i++) {
+    const key = LS.key(i);
+    if (!key || key.indexOf(prefix) !== 0) continue;
+    const date = key.slice(-10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const mid = key.slice(prefix.length, key.length - 11);
+    const us = mid.indexOf('_');
+    if (us < 0) continue;
+    const area = baseArea(mid.slice(us + 1));
+    let rec;
+    try { rec = JSON.parse(LS.getItem(key)) || {}; } catch (e) { continue; }
+    for (const id in rec) {
+      if (!rec[id] || !ids[area + ':' + id]) continue;
+      const tm = /^\d{2}:\d{2}$/.test(rec[id].time || '') ? rec[id].time : '00:00';
+      const at = new Date(date + 'T' + tm + ':00').getTime();
+      if (at >= since) return true;
+    }
+  }
+  return false;
+}
 // その店舗で名前に word を含む項目（やることリスト・エリアどちらも。連動の行は除く）
 function sameNameItems(word) {
   const out = [];
@@ -5337,6 +5374,8 @@ function membersGap(members, staleMap) {
 // 1つの項目が、今日やらないと次の通知に載るか
 function itemNotifySoon(areaKey, it, staleMap, limit) {
   if (notifyExcluded(it.title)) return false;
+  const rg = recentGroupOf(it.title);
+  if (rg && doneWithin24h(rg)) return false;
   const w = notifyAnyWord(it.title);
   let members = [[areaKey, it]];
   if (w) {
@@ -5354,6 +5393,8 @@ function rowNotifySoon(item, staleMap) {
   if (routineEditMode || !currentStore || !isRoutineArea(currentArea)) return false;
   if (viewDateStr() !== todayStr()) return false;          // 過去の日を見ているときは出さない
   if (notifyExcluded(item.title)) return false;
+  const rg = recentGroupOf(item.title);
+  if (rg && doneWithin24h(rg)) return false;
   const slot = baseArea(currentArea);
   // 今日の担当でない行（他の曜日の区分）は通知にも載らない
   if (!todayAreaItems(slot).some(x => x.id === item.id)) return false;
