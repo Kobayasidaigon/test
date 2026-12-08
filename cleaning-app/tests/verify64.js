@@ -1,7 +1,7 @@
 // 今日やらないと翌日のLINE「やってね」通知に載る行に赤い枠（daigoさん 2026-12-04）
 //  ・通知と同じ数え方（その日を含めて3回以上空いたら通知）→ 今の時点で2回以上空いている所に枠
 //  ・連動の行は中の項目が1つでも当たれば枠。開くと当たった項目にも枠
-//  ・昨日やった所・今日やった所・通知に載せない項目（茶色タオル等）には出さない
+//  ・昨日やった所・今日やった所・通知に載せない項目（在庫管理システム入力）には出さない
 //  ・前の番から引き継いだ連動行（同じ名前の行が前の番にもある）には出さない
 //  ・編集中・過去の日を見ているときは出さない
 const BASE = 'http://localhost:3999';
@@ -39,7 +39,7 @@ const SEC = 'やることリスト（上から順に）';
     it('r_floor', 'フロア清掃', SEC, { link: 'floor_x' }),
     it('r_mach', 'マシン清掃', SEC, { link: 'machine_x' }),
     it('r_trash', '施設内のゴミ回収', SEC),
-    it('r_towel', '茶色タオル交換', SEC),
+    it('r_towel', '在庫管理システム入力', SEC),
   ]));
   await put('sdef_' + S + '_customItems_routine_hiru', JSON.stringify([
     it('h_shower', 'シャワー清掃', SEC, { link: 'shower_b1,shower_b2' }),
@@ -65,7 +65,7 @@ const SEC = 'やることリスト（上から順に）';
   await put(K('routine_hiru', D2), rec(['h_mop', 'h_vac', 'h_plain'], D2));
   await put(K('routine_ban', TODAY), rec(['b_mop'], TODAY));
   // 掃除機のゴミ捨て: どの番も2日前が最後 → 中番に枠
-  // 茶色タオルは記録なしだが通知に載せない項目
+  // 在庫管理システム入力は記録なしだが通知に載せない項目
 
   const { chromium } = require('playwright');
   const b = await chromium.launch();
