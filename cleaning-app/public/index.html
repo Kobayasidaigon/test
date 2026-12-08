@@ -2262,8 +2262,37 @@ function showStorageWarn() {
     + '電波のよい所で、画面を開いたままにしてください。</span>';
 }
 
+// ===== 送信の順番待ち（2026-12-08）=====
+// 同じ鍵（同じエリアの記録など）を続けて保存すると、送信が何本も同時に走る。
+// 以前は (1) 先に送った古い中身が、待ち受けの返事として自分に戻ってきて、
+// 端末の新しい中身を上書きしていた（続けて押したチェックが外れる）。
+// (2) 送信の追い越しで、サーバーに古い中身が残ることもあった。
+// そこで、鍵ごとに1本ずつ送り、送っている間に変わった分は最後の中身だけ続けて送る。
+// 送り終わるまでの鍵は、サーバーからの返事で上書きしない（syncBusy で見る）。
+const syncInflight = {};   // 鍵 -> 送っている最中
+const syncQueued = {};     // 鍵 -> 送っている間に変わった最新の中身
+// 返事が届くまでに端末で書き換えた鍵も上書きしない。待ち受けの返事は
+// サーバーで作られてから届くまでに時間がかかり、その間に送り終わった自分の
+// 新しい中身を、古い中身で上書きしてしまうため。
+let syncSeq = 0;           // 端末で書いた回数の通し番号
+const syncSeqOf = {};      // 鍵 -> 最後に書いたときの通し番号
+function syncBusy(key, sinceSeq) {
+  if (sinceSeq !== undefined && (syncSeqOf[key] || 0) > sinceSeq) return true;
+  return !!syncInflight[key] || Object.prototype.hasOwnProperty.call(syncQueued, key);
+}
 function syncSet(key, value) {
+  syncSeqOf[key] = ++syncSeq;
   const stored = lsSet(key, value);
+  if (syncInflight[key]) { syncQueued[key] = { value: value, stored: stored }; return; }
+  syncSend(key, value, stored);
+}
+function syncSend(key, value, stored) {
+  syncInflight[key] = true;
+  const next = () => {
+    delete syncInflight[key];
+    const q = syncQueued[key];
+    if (q) { delete syncQueued[key]; syncSend(key, q.value, q.stored); }
+  };
   fetch('/api/state/' + encodeURIComponent(key), {
     method: 'PUT', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: value
   }).then(r => {
@@ -2274,7 +2303,17 @@ function syncSet(key, value) {
     return r.ok ? r.json().catch(() => null) : null;
   }).then(j => {
     if (j && typeof j.rev === 'number' && typeof stateRev === 'number' && j.rev === stateRev + 1) stateRev = j.rev;
-  }).catch(() => { markPendingSync(key, true); if (!stored) showStorageWarn(); });
+    next();
+  }).catch(() => { markPendingSync(key, true); if (!stored) showStorageWarn(); next(); });
+}
+// 送り終わっていない鍵の、端末側の最新の中身（全部取り直したあとに戻すため）
+function syncBusyValues() {
+  const out = {};
+  Object.keys(syncInflight).concat(Object.keys(syncQueued)).forEach(k => {
+    const v = LS.getItem(k);
+    if (v !== null) out[k] = v;
+  });
+  return out;
 }
 // ===== 昔の記録（見るときだけ取りに行く）=====
 // 記録を全部スマホに置くと保存場所（約5MB）を超える。サーバーは直近15日ぶんだけ渡し、
@@ -9040,8 +9079,16 @@ async function pullChanges(force, wait) {
   pullBusy = true;
   try {
     // wait=1 は「変化があるまでサーバーが待つ」形。相手が押した瞬間に返るのでほぼ即時
-    const r = await fetch('/api/changes?since=' + stateRev + (wait ? '&wait=1' : ''),
-      { signal: pullAbort ? pullAbort.signal : undefined });
+    // 返事が来ないまま止まった接続（iPadのスリープ明け・Wi-Fiの切り替わり）で
+    // 待ち受けが何分も固まらないよう、時間で打ち切ってつなぎ直す。
+    // サーバーは最長25秒で返すので、待ち受けは35秒、ふつうの取得は15秒で切る。
+    const ctl = pullAbort || new AbortController();
+    const seq0 = syncSeq;   // 問い合わせた時点。これより後に端末で書いた鍵は上書きしない
+    const cut = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, wait ? 35000 : 15000);
+    let r;
+    try {
+      r = await fetch('/api/changes?since=' + stateRev + (wait ? '&wait=1' : ''), { signal: ctl.signal });
+    } finally { clearTimeout(cut); }
     if (!r.ok) return;
     const j = await r.json();
     if (j.rev === stateRev && !j.full) return;      // 変わっていない
@@ -9054,14 +9101,15 @@ async function pullChanges(force, wait) {
     const pending = loadPendingSync();
     let touched = false;
     Object.keys(j.kv || {}).forEach(k => {
-      if (!isSyncedKey(k) || pending.indexOf(k) >= 0) return;
+      if (!isSyncedKey(k) || pending.indexOf(k) >= 0 || syncBusy(k, seq0)) return;
       if (LS.getItem(k) !== j.kv[k]) { LS.setItem(k, j.kv[k]); touched = true; }
     });
     (j.del || []).forEach(k => {
-      if (!isSyncedKey(k) || pending.indexOf(k) >= 0) return;
+      if (!isSyncedKey(k) || pending.indexOf(k) >= 0 || syncBusy(k, seq0)) return;
       if (LS.getItem(k) !== null) { LS.removeItem(k); touched = true; }
     });
-    stateRev = j.rev;
+    // 自分の送信の返事で先に番号が進んでいることがある。後戻りさせない
+    stateRev = Math.max(stateRev, j.rev);
     if (touched) refreshAfterPull(false);
   } catch (e) { /* 圏外・回線不良時は次の周期で */ }
   finally { pullBusy = false; }
@@ -9198,6 +9246,7 @@ async function bootstrap() {
     const serverMediaIds = server.mediaIds || Object.keys(serverMedia);
     // サーバーが正。ローカルにしか無いキーは「送信できていない分」だけ送り、
     // それ以外（サーバーで削除済み）はローカルごと捨てる（削除したデータの復活を防ぐ）
+    const busyVals = syncBusyValues();   // 送っている最中の自分の変更は、取り直しで消さない
     const pending = loadPendingSync();
     const stillPending = [];
     const locals = appKeys();
@@ -9255,6 +9304,7 @@ async function bootstrap() {
     }
     // 端末に置くのは 160万文字（約3.2MB）まで。残り（約1.8MB）は今日のチェックのぶん。
     LS.fill(entries, 1600000);
+    Object.keys(busyVals).forEach(k => LS.setItem(k, busyVals[k]));
     // 見本メディア（idと種別を保持）
     mediaKeys.clear();
     Object.keys(mediaTypes).forEach(k => delete mediaTypes[k]);
