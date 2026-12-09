@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>在庫管理システムへ移動中…</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; margin: 0;
+         min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #f5f6f8; color: #333; text-align: center; padding: 24px; box-sizing: border-box; }
+  #msg { font-size: 18px; line-height: 1.7; white-space: pre-line; }
+  button { margin-top: 20px; font-size: 17px; padding: 12px 28px; border-radius: 10px;
+           border: 2px solid #1d5fc4; background: #fff; color: #1d5fc4; display: none; }
+</style>
+</head>
+<body>
+<div>
+  <div id="msg">在庫管理システムへ移動しています…</div>
+  <button id="retry" type="button">もう一度ためす</button>
+</div>
+<script>
+// 清掃アプリの「在庫管理システムを開く」ボタンが開くタブ。
+// 元の画面で署名付きリンクを作ってから空のタブを移す作りだと、iPad/iPhone の Safari が
+// 後ろに回った元の画面を止めてしまい、タブが about:blank のまま残ることがあった（2026-12-09）。
+// そのため、リンク作りは前に出ているこのタブの中で行う。クッキーは清掃アプリと同じものが使われる。
+(function () {
+  var q = new URLSearchParams(location.search);
+  var body = JSON.stringify({ store: q.get('store') || '', by: q.get('by') || '' });
+  var msg = document.getElementById('msg');
+  var retry = document.getElementById('retry');
+  var busy = false;
+  function go() {
+    if (busy) return;
+    busy = true;
+    msg.textContent = '在庫管理システムへ移動しています…';
+    retry.style.display = 'none';
+    fetch('/api/inventory-link', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: body
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) throw new Error('清掃アプリにログインしていません。\n清掃アプリの画面で合言葉を入れてから、もう一度ボタンを押してください。');
+        if (!r.ok || !j.url) throw new Error(j.error || ('リンクを発行できませんでした (' + r.status + ')'));
+        // 履歴に残さない（戻るでこのページに来ると、使用済みのリンクを作り直すことになるため）
+        location.replace(j.url);
+      });
+    }).catch(function (e) {
+      busy = false;
+      msg.textContent = '在庫管理システムを開けませんでした。\n' + (e && e.message ? e.message : '');
+      retry.style.display = 'inline-block';
+    });
+  }
+  retry.addEventListener('click', go);
+  go();
+})();
+</script>
+</body>
+</html>

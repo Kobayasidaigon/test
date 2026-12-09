@@ -4932,15 +4932,22 @@ function itemLinkHtml(item, cls, style) {
   return '<a class="' + cls + '" href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener"' + st + '>' + label + '</a>';
 }
 
-// 在庫管理システムを開く: サーバーに署名付きリンクを作らせて、そのURLへ移動する。
-// URLは保存しない。使い回すと在庫システム側で弾かれる（1回きりのため）。
-async function openInventorySystem(btn) {
+// 在庫管理システムを開く: 新しいタブで /inventory-open.html を開き、そのタブの中で
+// 署名付きリンクを作って移る。元の画面でリンクを作ってから空のタブを移す作りだと、
+// iPad/iPhone の Safari が後ろに回った元の画面を止めてしまい、タブが about:blank の
+// まま残ることがあった（2026-12-09）。URLは保存しない（1回きりのため）。
+function openInventorySystem(btn) {
+  const q = new URLSearchParams({ store: currentStore || '', by: (staffSelect && staffSelect.value) || '' });
+  const tab = window.open('/inventory-open.html?' + q.toString(), '_blank');
+  if (tab) return;
+  // ポップアップが止められたときは、この画面のまま移る
+  openInventoryHere(btn);
+}
+async function openInventoryHere(btn) {
   if (btn.dataset.busy) return;
   btn.dataset.busy = '1';
   const label = btn.textContent;
   btn.textContent = '準備中…';
-  // 先に空のタブを開く。fetch を待ってから開くとポップアップブロックに引っかかるため。
-  const tab = window.open('', '_blank');
   try {
     const r = await fetch('/api/inventory-link', {
       method: 'POST',
@@ -4952,9 +4959,8 @@ async function openInventorySystem(btn) {
     let j = {};
     try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j.url) throw new Error(j.error || ('リンクを発行できませんでした (' + r.status + ')'));
-    if (tab) tab.location = j.url; else location.href = j.url;
+    location.href = j.url;
   } catch (e) {
-    if (tab) tab.close();
     alert('在庫管理システムを開けませんでした。\n' + (e && e.message ? e.message : '') );
   } finally {
     btn.textContent = label;
