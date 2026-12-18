@@ -8,6 +8,11 @@
 時刻の早い順。区分は書かない（題名の「サウナ」「マット」で回収と同じ「必須」に入る）。
 ふつうのチェック（数の入力・写真なし）。
 
+あわせて（daigoさん 2026-12-18「サウナマット回収は消そうか」）: 題名に「サウナマット回収」が
+入っている *_saunamat_pickup を、その番の hiddenItems に足して隠す（項目・記録は残る。
+戻すときは hiddenItems から id を外す）。笠寺 朝番の asa_saunamat_pickup は題名が
+「シャワーマット回収」なので隠さない。
+
 やらないこと:
   - いまある項目を消す・idを変える・並びを入れ替える
   - 記録（clean_ など）を触る
@@ -56,6 +61,14 @@ def build(kv):
             anchor = '%s_saunamat_pickup' % PREFIX[area]
             if anchor not in ids:
                 raise SystemExit('::error::%s / %s に目印 %s がありません' % (st, area, anchor))
+            hk = 'sdef_%s_hiddenItems_%s' % (st, area)
+            hid = jload(kv.get(hk), [])
+            if not isinstance(hid, list):
+                raise SystemExit('::error::%s が読めません' % hk)
+            a_item = items[ids.index(anchor)]
+            if 'サウナマット回収' in str(a_item.get('title', '')) and anchor not in hid:
+                writes[hk] = json.dumps(hid + [anchor], ensure_ascii=False)
+                rep.setdefault('hidden', []).append((st, area, a_item.get('title')))
             new = [r for r in rows_for(area) if r['id'] not in ids]
             if not new:
                 rep['same'].append((st, area))
